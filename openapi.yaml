@@ -1,0 +1,200 @@
+openapi: 3.0.3
+info:
+  title: CaseCellShop API
+  version: 1.0.0
+  description: Production-inspired in-memory backend challenge implementation.
+servers:
+  - url: http://localhost:3000
+paths:
+  /products:
+    get:
+      summary: List catalog products using cache-aside
+      responses:
+        "200":
+          description: Catalog response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductsResponse"
+  /checkout:
+    post:
+      summary: Reserve stock and enqueue an asynchronous checkout
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CheckoutRequest"
+      responses:
+        "202":
+          description: Checkout accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckoutResponse"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Stock or idempotency conflict
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /orders/{orderId}/status:
+    get:
+      summary: Get asynchronous order status
+      parameters:
+        - in: path
+          name: orderId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Order status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Order"
+        "404":
+          description: Order not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /metrics:
+    get:
+      summary: Get Prometheus-compatible in-memory metrics
+      responses:
+        "200":
+          description: Metrics text exposition
+          content:
+            text/plain:
+              schema:
+                type: string
+  /health:
+    get:
+      summary: Get service health
+      responses:
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+components:
+  schemas:
+    CheckoutItem:
+      type: object
+      required: [productId, quantity]
+      properties:
+        productId:
+          type: string
+        quantity:
+          type: integer
+          minimum: 1
+    CheckoutRequest:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/CheckoutItem"
+    CheckoutResponse:
+      type: object
+      required: [orderId, statusUrl]
+      properties:
+        orderId:
+          type: string
+        statusUrl:
+          type: string
+    CatalogProduct:
+      type: object
+      required: [id, name, price, availableStock]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        price:
+          type: integer
+          description: Price in cents
+        availableStock:
+          type: integer
+    ProductsResponse:
+      type: object
+      required: [data, cache]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/CatalogProduct"
+        cache:
+          type: object
+          required: [status, ttlSeconds]
+          properties:
+            status:
+              type: string
+              enum: [hit, miss]
+            ttlSeconds:
+              type: integer
+    Order:
+      type: object
+      required: [orderId, status, items, createdAt, updatedAt]
+      properties:
+        orderId:
+          type: string
+        status:
+          type: string
+          enum: [PENDING, PROCESSING, COMPLETED, FAILED]
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/CheckoutItem"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, requestId, correlationId]
+          properties:
+            code:
+              type: string
+              enum:
+                - VALIDATION_ERROR
+                - OUT_OF_STOCK
+                - PRODUCT_NOT_FOUND
+                - ORDER_NOT_FOUND
+                - IDEMPOTENCY_CONFLICT
+                - CHECKOUT_PROCESSING_ERROR
+                - INTERNAL_ERROR
+            message:
+              type: string
+            requestId:
+              type: string
+            correlationId:
+              type: string
